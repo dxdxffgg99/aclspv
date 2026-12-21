@@ -138,8 +138,8 @@ static void s_usage(void) {
     const s_arg_kv_t* flag = s_flags;
 
     printf(
-        "Usage: %s [options] <file> [clang args..]\n"
-        "Options may also follow <file>; the other arguments after <file> go to clang.\n"
+        "Usage: %s [options] [clang args..] <file>\n"
+        "Arguments may come in any order; those not listed below go to clang.\n"
         "Options:\n"
         "  -h, --help                     Display this information.\n"
         "  -o <file>                      Place the output into <file> (default: a.spv).\n"
@@ -283,6 +283,20 @@ static unsigned s_print_clang_diag(CXTranslationUnit tu) {
     return nerr;
 }
 
+static void s_print_parse_failure(const char* const* args, int count) {
+    const CXIndex idx = clang_createIndex(0, 1);
+    CXTranslationUnit tu = NULL;
+
+    if (!idx) {
+        return;
+    }
+    clang_parseTranslationUnit2(idx, NULL, args, count, NULL, 0, CXTranslationUnit_None, &tu);
+    if (tu) {
+        clang_disposeTranslationUnit(tu);
+    }
+    clang_disposeIndex(idx);
+}
+
 static int s_parse_args(int argc, const char* argv[], aclspv_usrcfg_t* cfg,
                         const char** out_path, int* clang_argc) {
     int argi;
@@ -309,14 +323,10 @@ static int s_parse_args(int argc, const char* argv[], aclspv_usrcfg_t* cfg,
             *out_path = argv[argi];
             continue;
         }
-        if (!strncmp(arg, "-o", 2) && strncmp(arg, "-obj", 4)) {
-            *out_path = arg + 2;
-            continue;
+        if (!strncmp(arg, "-o", 2)) {
+            return s_error(MSG_CLI_UNK_OPT, arg, NULL);
         }
         if (strncmp(arg, "--aclspv-", sizeof("--aclspv-") - 1)) {
-            if (!nclang && arg[0] == '-' && arg[1]) {
-                return s_error(MSG_CLI_UNK_OPT_POS, arg, NULL);
-            }
             argv[++nclang] = arg;
             continue;
         }
@@ -413,13 +423,6 @@ int main(int argc, const char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    fp = fopen(argv[1], "rb");
-    if (!fp) {
-        s_error(MSG_CLI_OPEN, argv[1], strerror(errno));
-        return EXIT_FAILURE;
-    }
-    fclose(fp);
-
     ctx = aclspv_ctx_make(&cfg);
     if (!ctx) {
         s_report(ACLSPV_COMPILE_ALLOC_FAILED);
@@ -443,9 +446,10 @@ int main(int argc, const char* argv[]) {
     if (!idx) {
         err = ACLSPV_COMPILE_ERR_CXIDX;
     } else {
-        if (clang_parseTranslationUnit2(idx, NULL, argv + 1, clang_argc,
-                                        NULL, 0, CXTranslationUnit_None, &tu)
-                == CXError_Success && tu) {
+        const enum CXErrorCode cxerr = clang_parseTranslationUnit2(idx, NULL, argv + 1, clang_argc,
+                                                                   NULL, 0, CXTranslationUnit_None, &tu);
+
+        if (cxerr == CXError_Success && tu) {
             nerr = s_print_clang_diag(tu);
             err = aclspv_ctx_build1(ctx, tu);
             if (!err && nerr) {
@@ -453,6 +457,9 @@ int main(int argc, const char* argv[]) {
             }
             clang_disposeTranslationUnit(tu);
         } else {
+            if (cxerr == CXError_Failure) {
+                s_print_parse_failure(argv + 1, clang_argc);
+            }
             err = ACLSPV_COMPILE_ERR_CXTU;
         }
         clang_disposeIndex(idx);

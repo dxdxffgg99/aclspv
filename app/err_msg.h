@@ -2,7 +2,6 @@
 #define aclspv_cli_err_msg_h
 
 #define MSG_CLI_NO_OUT      "missing filename after '-o'"
-#define MSG_CLI_UNK_OPT_POS "unknown option '%s' (clang args go after <file>)"
 #define MSG_CLI_UNK_OPT     "unknown option '%s'"
 #define MSG_CLI_BAD_VAL     "invalid value in '%s'"
 #define MSG_CLI_NO_INPUT    "no input file"
